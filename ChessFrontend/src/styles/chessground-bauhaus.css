@@ -1,0 +1,167 @@
+/* Strictly Monochrome Chessground Theme + Neo-Classic Staunton Pieces */
+
+.cg-monochrome-wrap {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--board-frame-border);
+}
+
+.cg-monochrome-wrap .cg-wrap {
+  width: 100%;
+  height: 100%;
+}
+
+/* Pure crisp 8x8 monochrome checkerboard (a8 = light, h1 = light) — zero transparency, zero color tint */
+.cg-monochrome-wrap cg-board {
+  background-color: var(--board-sq-light);
+  background-image: repeating-conic-gradient(
+    var(--board-sq-dark) 0% 25%,
+    var(--board-sq-light) 0% 50%
+  );
+  background-size: 25% 25%;
+}
+
+/* Highlights: Monochrome + Signal Red strictly for Check / Capture */
+.cg-monochrome-wrap cg-board square.selected {
+  background-color: var(--board-selected);
+  box-shadow: inset 0 0 0 2px var(--ink-primary);
+}
+
+.cg-monochrome-wrap cg-board square.last-move {
+  background-color: var(--board-last-move);
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 134, 0.65);
+}
+
+.cg-monochrome-wrap cg-board square.check {
+  background: rgba(215, 25, 33, 0.36);
+  box-shadow: inset 0 0 0 2.5px #D71921;
+  animation: cgCheckPulse 1.15s ease-in-out infinite;
+}
+
+@keyframes cgCheckPulse {
+  0%, 100% {
+    box-shadow: inset 0 0 0 2px #D71921;
+  }
+  50% {
+    box-shadow: inset 0 0 0 3px #D71921, inset 0 0 16px rgba(215, 25, 33, 0.55);
+  }
+}
+
+/* Dot-matrix move pip for quiet legal moves */
+.cg-monochrome-wrap cg-board square.move-dest {
+  background: radial-gradient(
+    circle,
+    rgba(24, 24, 27, 0.42) 0%,
+    rgba(24, 24, 27, 0.42) 19%,
+    rgba(255, 255, 255, 0.45) 20%,
+    rgba(255, 255, 255, 0.45) 24%,
+    transparent 26%
+  );
+}
+
+.cg-monochrome-wrap cg-board square.move-dest:hover {
+  background: radial-gradient(
+    circle,
+    #D71921 0%,
+    #D71921 24%,
+    transparent 26%
+  );
+}
+
+/* Corner target reticle in Signal Red for captures */
+.cg-monochrome-wrap cg-board square.move-dest.oc {
+  background:
+    linear-gradient(to right, #D71921 2.5px, transparent 2.5px) 8% 8% / 22% 22% no-repeat,
+    linear-gradient(to bottom, #D71921 2.5px, transparent 2.5px) 8% 8% / 22% 22% no-repeat,
+    linear-gradient(to left, #D71921 2.5px, transparent 2.5px) 92% 8% / 22% 22% no-repeat,
+    linear-gradient(to bottom, #D71921 2.5px, transparent 2.5px) 92% 8% / 22% 22% no-repeat,
+    linear-gradient(to right, #D71921 2.5px, transparent 2.5px) 8% 92% / 22% 22% no-repeat,
+    linear-gradient(to top, #D71921 2.5px, transparent 2.5px) 8% 92% / 22% 22% no-repeat,
+    linear-gradient(to left, #D71921 2.5px, transparent 2.5px) 92% 92% / 22% 22% no-repeat,
+    linear-gradient(to top, #D71921 2.5px, transparent 2.5px) 92% 92% / 22% 22% no-repeat;
+}
+
+.cg-monochrome-wrap cg-board square.premove-dest {
+  background: radial-gradient(circle, rgba(215, 25, 33, 0.55) 18%, transparent 20%);
+}
+
+/* Coordinates in Geist Mono aligned cleanly inside edge squares */
+.cg-monochrome-wrap coords {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  opacity: 0.78;
+}
+
+.cg-monochrome-wrap coords.ranks {
+  left: 4px;
+  top: 0;
+  width: 14px;
+  height: 100%;
+}
+
+.cg-monochrome-wrap coords.ranks coord {
+  transform: none;
+  display: flex;
+  align-items: flex-start;
+  padding-top: 3px;
+}
+
+.cg-monochrome-wrap coords.files {
+  bottom: 2px;
+  left: 0;
+  width: 100%;
+  height: 14px;
+  text-align: right;
+}
+
+.cg-monochrome-wrap coords.files coord {
+  padding-right: 4px;
+}
+
+/* a1 (rank 1, file a) is dark; a8 (rank 8) and h1 (file h) are light */
+.cg-monochrome-wrap coords.ranks coord:nth-child(odd),
+.cg-monochrome-wrap coords.files coord:nth-child(odd) {
+  color: var(--board-coord-on-dark);
+}
+
+.cg-monochrome-wrap coords.ranks coord:nth-child(even),
+.cg-monochrome-wrap coords.files coord:nth-child(even) {
+  color: var(--board-coord-on-light);
+}
+
+.cg-monochrome-wrap coords.ranks.black coord:nth-child(odd),
+.cg-monochrome-wrap coords.files.black coord:nth-child(odd) {
+  color: var(--board-coord-on-light);
+}
+
+.cg-monochrome-wrap coords.ranks.black coord:nth-child(even),
+.cg-monochrome-wrap coords.files.black coord:nth-child(even) {
+  color: var(--board-coord-on-dark);
+}
+
+/* Neo-Classic Monochrome Staunton Pieces */
+.cg-monochrome-wrap piece {
+  background-size: 86% 86%;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.28));
+}
+
+.cg-monochrome-wrap piece.white.pawn   { background-image: url('/pieces/classic/wP.svg'); }
+.cg-monochrome-wrap piece.white.rook   { background-image: url('/pieces/classic/wR.svg'); }
+.cg-monochrome-wrap piece.white.knight { background-image: url('/pieces/classic/wN.svg'); }
+.cg-monochrome-wrap piece.white.bishop { background-image: url('/pieces/classic/wB.svg'); }
+.cg-monochrome-wrap piece.white.queen  { background-image: url('/pieces/classic/wQ.svg'); }
+.cg-monochrome-wrap piece.white.king   { background-image: url('/pieces/classic/wK.svg'); }
+
+.cg-monochrome-wrap piece.black.pawn   { background-image: url('/pieces/classic/bP.svg'); }
+.cg-monochrome-wrap piece.black.rook   { background-image: url('/pieces/classic/bR.svg'); }
+.cg-monochrome-wrap piece.black.knight { background-image: url('/pieces/classic/bN.svg'); }
+.cg-monochrome-wrap piece.black.bishop { background-image: url('/pieces/classic/bB.svg'); }
+.cg-monochrome-wrap piece.black.queen  { background-image: url('/pieces/classic/bQ.svg'); }
+.cg-monochrome-wrap piece.black.king   { background-image: url('/pieces/classic/bK.svg'); }
