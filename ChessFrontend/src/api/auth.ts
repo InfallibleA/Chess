@@ -1,5 +1,11 @@
 import { apiRequest } from './client';
-import type { LoginPayload, RegisterPayload, TokenResponse, UserResponse } from '../types/api';
+import type {
+  AuthProvidersResponse,
+  LoginPayload,
+  RegisterPayload,
+  TokenResponse,
+  UserResponse,
+} from '../types/api';
 
 export function registerUser(payload: RegisterPayload): Promise<UserResponse> {
   return apiRequest<UserResponse>('/api/auth/register', {
@@ -14,6 +20,28 @@ export function loginUser(payload: LoginPayload): Promise<TokenResponse> {
     method: 'POST',
     body: payload,
     token: null,
+  });
+}
+
+export function fetchAuthProviders(): Promise<AuthProvidersResponse> {
+  return apiRequest<AuthProvidersResponse>('/api/auth/providers', {
+    method: 'GET',
+    token: null,
+  });
+}
+
+export function loginWithGoogleToken(idToken: string): Promise<TokenResponse> {
+  return apiRequest<TokenResponse>('/api/auth/google', {
+    method: 'POST',
+    body: { id_token: idToken },
+    token: null,
+  });
+}
+
+export function logoutUser(token?: string | null): Promise<void> {
+  return apiRequest<void>('/api/auth/logout', {
+    method: 'POST',
+    token,
   });
 }
 

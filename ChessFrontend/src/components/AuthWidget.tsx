@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { ArrowRight, ShieldAlert } from 'lucide-react';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { playTactileSound } from '../lib/sound';
 import { useAuthStore } from '../store/useAuthStore';
 import { useGameStore } from '../store/useGameStore';
@@ -135,6 +136,14 @@ export function AuthWidget() {
           {loading ? 'CONNECTING...' : tab === 'login' ? 'ENTER LOBBY' : 'CREATE & ENTER'}
         </button>
       </form>
+
+      <div className="flex items-center gap-3">
+        <div className="h-px flex-1 bg-[var(--glass-border)]" />
+        <span className="text-[11px] font-mono-tabular uppercase text-[var(--ink-muted)]">OR</span>
+        <div className="h-px flex-1 bg-[var(--glass-border)]" />
+      </div>
+
+      <GoogleSignInButton />
     </div>
   );
 }

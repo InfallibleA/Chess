@@ -245,7 +245,7 @@ class BaseRepository:
 
     async def validate_uniqueness(self, input_data: BaseModel | dict, obj_id: UUID | None = None):
         def get_index_constraint_conditions(data: BaseModel | dict):
-            data = data.model_dump() if isinstance(data, BaseModel) else data
+            data = data.model_dump(exclude_unset=bool(obj_id)) if isinstance(data, BaseModel) else data
             constraints_and_indexes = [
                 inst
                 for inst in [
@@ -257,12 +257,17 @@ class BaseRepository:
 
             conditions = []
             for inst in constraints_and_indexes:
+                col_names = [col.name for col in inst.columns]
+                # Пропускаем ограничения, поля которых не переданы в обновлении или равны None:
+                # в PostgreSQL NULL не конфликтует с NULL в UNIQUE-ограничениях.
+                if not all(name in data and data[name] is not None for name in col_names):
+                    continue
                 postgresql_where = inst.dialect_kwargs.get("postgresql_where")
                 conditions.append(
-                    and_(*(map_column == data.get(map_column.name) for map_column in inst.columns))
+                    and_(*(map_column == data[map_column.name] for map_column in inst.columns))
                     if postgresql_where is None
                     else and_(
-                        and_(*(map_column == data.get(map_column.name) for map_column in inst.columns)),
+                        and_(*(map_column == data[map_column.name] for map_column in inst.columns)),
                         postgresql_where,
                     )
                 )

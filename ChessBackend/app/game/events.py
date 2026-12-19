@@ -39,6 +39,9 @@ class ELobbyEventType(StrEnum):
     GAME_STARTED = "game_started"
     MOVE = "move"
     RESIGNED = "resigned"
+    PLAYER_DISCONNECTED = "player_disconnected"
+    PLAYER_RECONNECTED = "player_reconnected"
+    LOBBY_CLOSED = "lobby_closed"
 
 
 @dataclass(frozen=True)
@@ -121,7 +124,7 @@ class LobbyEventsBroker:
         await self._redis.publish(_channel_name(lobby_id), payload)
 
     async def close(self) -> None:
-        """Корректно останавливает фонового читателя и закрывает соединения Redis."""
+        """Корректно останавливает фонового читателя и закрывает Pub/Sub-подписку."""
         self._closed = True
         if self._reader_task is not None and not self._reader_task.done():
             self._reader_task.cancel()
@@ -131,8 +134,6 @@ class LobbyEventsBroker:
             with suppress(RedisError, OSError):
                 await self._pubsub.aclose()
             self._pubsub = None
-        with suppress(RedisError, OSError):
-            await self._redis.aclose()
 
     async def _reader_loop(self) -> None:
         """Читает сообщения из общего Pub/Sub-соединения и раздаёт их локальным очередям."""

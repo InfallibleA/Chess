@@ -16,10 +16,12 @@ class UserCreateSchema(AppBaseModel):
 
 
 class UserCreateInternalSchema(AppBaseModel):
-    """Данные для создания пользователя внутри приложения (пароль уже захеширован)."""
+    """Данные для создания пользователя внутри приложения (пароль уже захеширован или отсутствует для OAuth)."""
 
     login: str
-    password_hash: str
+    password_hash: str | None = None
+    google_sub: str | None = None
+    email: str | None = None
     role: EUserRole = EUserRole.CLIENT
 
 
@@ -28,7 +30,9 @@ class UserCredentialsSchema(AppBaseModel):
 
     id: UUID
     login: str
-    password_hash: str
+    password_hash: str | None = None
+    google_sub: str | None = None
+    email: str | None = None
     is_blocked: bool = False
 
 
@@ -46,6 +50,7 @@ class UserResponseSchema(AppBaseModel):
 
     id: UUID
     login: str
+    email: str | None = None
     role: EUserRole
     is_blocked: bool = False
     """Заблокированный пользователь не может войти и пользоваться API."""

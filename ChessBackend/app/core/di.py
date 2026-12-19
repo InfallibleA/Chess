@@ -3,10 +3,12 @@ from collections.abc import AsyncIterator
 from dishka import Provider, Scope, make_async_container, provide
 from dishka.integrations.fastapi import FastapiProvider
 from fastapi import Request
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.auth.provider import AuthProvider
 from app.auth.service.auth import AuthService
+from app.auth.session_store import SessionStore
 from app.config import Settings, settings
 from app.core.context import Context
 from app.core.engines.database import Transaction
@@ -29,6 +31,22 @@ class AppProvider(Provider):
             yield engine
         finally:
             await engine.dispose()
+
+    @provide(scope=Scope.APP)
+    async def get_redis(self, config: Settings) -> AsyncIterator[Redis]:
+        client = Redis.from_url(config.redis_url, decode_responses=True)
+        try:
+            yield client
+        finally:
+            await client.aclose()
+
+    @provide(scope=Scope.APP)
+    def get_session_store(self, redis_client: Redis, config: Settings) -> SessionStore:
+        ttl_seconds = min(
+            config.SESSION_TTL_MINUTES * 60,
+            config.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        )
+        return SessionStore(redis_client=redis_client, ttl_seconds=ttl_seconds)
 
 
 class RequestProvider(Provider):
@@ -56,8 +74,9 @@ class RequestProvider(Provider):
         self,
         users_service: UsersService,
         config: Settings,
+        session_store: SessionStore,
     ) -> AuthService:
-        return AuthService(users_service=users_service, config=config)
+        return AuthService(users_service=users_service, config=config, session_store=session_store)
 
 
 def build_dishka_container():

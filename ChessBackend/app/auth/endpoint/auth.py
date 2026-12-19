@@ -2,11 +2,16 @@ from uuid import UUID
 
 from dishka import FromDishka
 from dishka.integrations.fastapi import inject
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, Response, status
 
-from app.auth.dependencies import bearer_scheme
+from app.auth.dependencies import bearer_scheme, extract_bearer_token
 from app.auth.filter import UserFiltersDep
-from app.auth.schema.auth import LoginSchema, TokenResponseSchema
+from app.auth.schema.auth import (
+    AuthProvidersResponseSchema,
+    GoogleLoginSchema,
+    LoginSchema,
+    TokenResponseSchema,
+)
 from app.auth.service.auth import AuthService
 from app.core.dependencies import PaginatorDep
 from app.core.schemes import PaginatedSchema
@@ -34,6 +39,36 @@ async def register(data: UserCreateSchema, auth_service: FromDishka[AuthService]
 @inject
 async def login(data: LoginSchema, auth_service: FromDishka[AuthService]) -> TokenResponseSchema:
     return await auth_service.login(data=data)
+
+
+@router.get("/providers", summary="Доступные способы внешней авторизации (Google OAuth)")
+@inject
+async def auth_providers(auth_service: FromDishka[AuthService]) -> AuthProvidersResponseSchema:
+    return auth_service.get_providers()
+
+
+@router.post("/google", summary="Вход или регистрация через Google ID Token")
+@inject
+async def login_with_google(
+    data: GoogleLoginSchema,
+    auth_service: FromDishka[AuthService],
+) -> TokenResponseSchema:
+    return await auth_service.login_with_google(data=data)
+
+
+@router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Завершение активной сессии на текущем устройстве",
+    dependencies=[Depends(bearer_scheme)],
+)
+@inject
+async def logout(
+    request: Request,
+    auth_service: FromDishka[AuthService],
+) -> Response:
+    await auth_service.logout(token=extract_bearer_token(request))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/me", summary="Текущий пользователь", dependencies=[Depends(bearer_scheme)])
@@ -66,10 +101,13 @@ async def get_users_list(
 async def block_user(
     user_id: UUID,
     users_service: FromDishka[UsersService],
+    auth_service: FromDishka[AuthService],
     admin: FromDishka[AdminUserSchema],
 ) -> UserResponseSchema:
     """Заблокированный пользователь не может войти и пользоваться API."""
-    return await users_service.block(pk=user_id)
+    blocked = await users_service.block(pk=user_id)
+    await auth_service.revoke_user_session(user_id=user_id)
+    return blocked
 
 
 @router.post(

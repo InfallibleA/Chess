@@ -1,4 +1,4 @@
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from app.core.engines.database import Transaction
@@ -31,6 +31,9 @@ from app.game.schema.move import (
 from app.users.schema.users import UserResponseSchema
 from app.users.service.users import UsersService
 
+if TYPE_CHECKING:
+    from app.game.presence import LobbyPresenceManager
+
 
 class GameService:
     """Бизнес-логика шахматных лобби, выбора сторон, готовности и игрового процесса."""
@@ -46,6 +49,7 @@ class GameService:
         users_service: UsersService,
         chess_engine: ChessEngine,
         events_broker: LobbyEventsBroker,
+        presence_manager: "LobbyPresenceManager | None" = None,
     ) -> None:
         self._transaction = transaction
         self._lobbies_repository = lobbies_repository
@@ -55,6 +59,7 @@ class GameService:
         self._users_service = users_service
         self._chess_engine = chess_engine
         self._events_broker = events_broker
+        self._presence_manager = presence_manager
 
     async def get_figures(self) -> list[FigureResponseSchema]:
         """Возвращает справочник шахматных фигур."""
@@ -233,8 +238,12 @@ class GameService:
         """Выводит игрока из лобби.
 
         В статусе `waiting` освобождает сторону и сбрасывает готовность; если выходит
-        создатель лобби, лобби закрывается (`finished`), а `is_lobby_created` сбрасывается.
+        создатель лобби или комната становится полностью пустой — лобби закрывается (`finished`),
+        `is_lobby_created` сбрасывается и рассылается событие `lobby_closed`.
         """
+        closed_reason: str | None = None
+        closed_message: str | None = None
+
         async with self._transaction.atomic():
             lobby = await self._lobbies_repository.get_one(pk=lobby_id, for_update=True)
 
@@ -245,15 +254,28 @@ class GameService:
 
             update_values: dict[str, Any] = {}
             if lobby.status is ELobbyStatus.WAITING:
-                if user.id == lobby.creator_id:
+                remaining_white = None if user.id == lobby.player_white_id else lobby.player_white_id
+                remaining_black = None if user.id == lobby.player_black_id else lobby.player_black_id
+                remaining_map = await self._participants_repository.get_participants_map(lobby_ids=[lobby_id])
+                remaining_participants = remaining_map.get(lobby_id, [])
+                is_empty = not remaining_participants and remaining_white is None and remaining_black is None
+
+                if user.id == lobby.creator_id or is_empty:
                     update_values = {
                         "status": ELobbyStatus.FINISHED,
+                        "result": "abandoned",
                         "player_white_id": None,
                         "player_black_id": None,
                         "white_ready": False,
                         "black_ready": False,
                     }
                     await self._users_service.set_lobby_created(pk=lobby.creator_id, created=False)
+                    closed_reason = "creator_left" if user.id == lobby.creator_id else "empty_lobby"
+                    closed_message = (
+                        "Лобби закрыто: создатель покинул комнату."
+                        if user.id == lobby.creator_id
+                        else "Лобби закрыто: все участники покинули комнату."
+                    )
                 else:
                     if user.id == lobby.player_white_id:
                         update_values["player_white_id"] = None
@@ -269,11 +291,139 @@ class GameService:
 
             enriched = await self._attach_waiting_players(updated_lobby)
 
+        if closed_reason is not None:
+            if self._presence_manager is not None:
+                await self._presence_manager.clear_lobby_presence(lobby_id=lobby_id)
+            await self._events_broker.publish(
+                lobby_id=lobby_id,
+                event=ELobbyEventType.LOBBY_CLOSED,
+                data={
+                    "lobby": enriched.model_dump(mode="json"),
+                    "reason": closed_reason,
+                    "message": closed_message,
+                },
+            )
+        else:
+            await self._events_broker.publish(
+                lobby_id=lobby_id,
+                event=ELobbyEventType.PLAYER_LEFT,
+                data={"lobby": enriched.model_dump(mode="json")},
+            )
+        return enriched
+
+    async def close_abandoned_lobby(
+        self,
+        *,
+        lobby_id: UUID,
+        reason: str,
+        message: str,
+    ) -> LobbyResponseSchema | None:
+        """Принудительно закрывает активное или ожидающее лобби (например, после 20с таймаута игрока)."""
+        async with self._transaction.atomic():
+            lobby = await self._lobbies_repository.get_one(pk=lobby_id, for_update=True)
+            if lobby.status is ELobbyStatus.FINISHED:
+                return None
+
+            updated_lobby = await self._lobbies_repository.update_one(
+                pk=lobby_id,
+                values={
+                    "status": ELobbyStatus.FINISHED,
+                    "result": "abandoned",
+                    "white_ready": False,
+                    "black_ready": False,
+                },
+            )
+            await self._users_service.set_lobby_created(pk=lobby.creator_id, created=False)
+            enriched = await self._attach_waiting_players(updated_lobby)
+
+        if self._presence_manager is not None:
+            await self._presence_manager.clear_lobby_presence(lobby_id=lobby_id)
+
         await self._events_broker.publish(
             lobby_id=lobby_id,
-            event=ELobbyEventType.PLAYER_LEFT,
-            data={"lobby": enriched.model_dump(mode="json")},
+            event=ELobbyEventType.LOBBY_CLOSED,
+            data={
+                "lobby": enriched.model_dump(mode="json"),
+                "reason": reason,
+                "message": message,
+            },
         )
+        return enriched
+
+    async def handle_waiting_player_timeout(
+        self,
+        *,
+        lobby_id: UUID,
+        user_id: UUID,
+        login: str,
+    ) -> LobbyResponseSchema | None:
+        """Удаляет отключившегося игрока из комнаты ожидания по таймауту; если никого не осталось — закрывает лобби."""
+        closed_reason: str | None = None
+        closed_message: str | None = None
+
+        async with self._transaction.atomic():
+            lobby = await self._lobbies_repository.get_one(pk=lobby_id, for_update=True)
+            if lobby.status is not ELobbyStatus.WAITING:
+                return None
+
+            await self._participants_repository.remove_participant(lobby_id=lobby_id, user_id=user_id)
+
+            remaining_white = None if user_id == lobby.player_white_id else lobby.player_white_id
+            remaining_black = None if user_id == lobby.player_black_id else lobby.player_black_id
+            remaining_map = await self._participants_repository.get_participants_map(lobby_ids=[lobby_id])
+            remaining_participants = remaining_map.get(lobby_id, [])
+            is_empty = not remaining_participants and remaining_white is None and remaining_black is None
+
+            update_values: dict[str, Any] = {}
+            if user_id == lobby.creator_id or is_empty:
+                update_values = {
+                    "status": ELobbyStatus.FINISHED,
+                    "result": "abandoned",
+                    "player_white_id": None,
+                    "player_black_id": None,
+                    "white_ready": False,
+                    "black_ready": False,
+                }
+                await self._users_service.set_lobby_created(pk=lobby.creator_id, created=False)
+                closed_reason = "empty_lobby" if is_empty else "creator_disconnected"
+                closed_message = (
+                    "Лобби закрыто: все участники покинули комнату."
+                    if is_empty
+                    else f"Лобби закрыто: создатель @{login} отключился."
+                )
+            else:
+                if user_id == lobby.player_white_id:
+                    update_values["player_white_id"] = None
+                    update_values["white_ready"] = False
+                if user_id == lobby.player_black_id:
+                    update_values["player_black_id"] = None
+                    update_values["black_ready"] = False
+
+            if update_values:
+                updated_lobby = await self._lobbies_repository.update_one(pk=lobby_id, values=update_values)
+            else:
+                updated_lobby = await self._lobbies_repository.get_one(pk=lobby_id)
+
+            enriched = await self._attach_waiting_players(updated_lobby)
+
+        if closed_reason is not None:
+            if self._presence_manager is not None:
+                await self._presence_manager.clear_lobby_presence(lobby_id=lobby_id)
+            await self._events_broker.publish(
+                lobby_id=lobby_id,
+                event=ELobbyEventType.LOBBY_CLOSED,
+                data={
+                    "lobby": enriched.model_dump(mode="json"),
+                    "reason": closed_reason,
+                    "message": closed_message,
+                },
+            )
+        else:
+            await self._events_broker.publish(
+                lobby_id=lobby_id,
+                event=ELobbyEventType.PLAYER_LEFT,
+                data={"lobby": enriched.model_dump(mode="json")},
+            )
         return enriched
 
     async def resign(
@@ -300,6 +450,9 @@ class GameService:
             )
             await self._users_service.set_lobby_created(pk=lobby.creator_id, created=False)
             enriched = await self._attach_waiting_players(updated_lobby)
+
+        if self._presence_manager is not None:
+            await self._presence_manager.clear_lobby_presence(lobby_id=lobby_id)
 
         await self._events_broker.publish(
             lobby_id=lobby_id,
@@ -377,6 +530,9 @@ class GameService:
             if move_result.is_game_over:
                 await self._users_service.set_lobby_created(pk=lobby.creator_id, created=False)
             enriched = await self._attach_waiting_players(updated_lobby)
+
+        if move_result.is_game_over and self._presence_manager is not None:
+            await self._presence_manager.clear_lobby_presence(lobby_id=lobby_id)
 
         await self._events_broker.publish(
             lobby_id=lobby_id,

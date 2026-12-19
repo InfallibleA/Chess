@@ -10,6 +10,9 @@ const SSE_EVENT_TYPES: LobbyEventType[] = [
   'game_started',
   'move',
   'resigned',
+  'player_disconnected',
+  'player_reconnected',
+  'lobby_closed',
 ];
 
 export interface LobbyStreamHandlers {

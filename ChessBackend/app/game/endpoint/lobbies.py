@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterable
+from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
@@ -12,6 +13,7 @@ from app.auth.dependencies import bearer_scheme, extract_sse_token
 from app.auth.service.auth import AuthService
 from app.game.enums import ELobbyStatus
 from app.game.events import ELobbyEventType, LobbyEventsBroker
+from app.game.presence import LobbyPresenceManager
 from app.game.schema.lobby import (
     LobbyJoinSchema,
     LobbyReadySchema,
@@ -22,7 +24,7 @@ from app.game.schema.move import MoveCreateSchema, MoveMakeResponseSchema, MoveR
 from app.game.service.game_service import GameService
 from app.users.schema.users import UserResponseSchema
 
-SSE_KEEPALIVE_SECONDS = 20.0
+SSE_KEEPALIVE_SECONDS = 10.0
 SSE_RETRY_MS = 3000
 
 router = APIRouter(
@@ -32,6 +34,15 @@ router = APIRouter(
 )
 
 LobbyIdPath = Annotated[UUID, Path(description="Идентификатор лобби")]
+
+
+@dataclass(frozen=True)
+class PreloadedSseContext:
+    """Аутентифицированный пользователь и стартовое состояние лобби для SSE-потока."""
+
+    user: UserResponseSchema
+    lobby: LobbyResponseSchema
+    access_token: str
 
 
 @inject
@@ -44,14 +55,15 @@ async def preload_lobby_for_sse(
         str | None,
         Query(description="JWT access-токен (альтернатива заголовку Authorization для EventSource)"),
     ] = None,
-) -> LobbyResponseSchema:
+) -> PreloadedSseContext:
     """Проверяет авторизацию и существование лобби до открытия SSE-потока."""
     access_token = extract_sse_token(request, query_token=token)
-    await auth_service.authenticate(token=access_token)
-    return await game_service.get_lobby(lobby_id=lobby_id)
+    user = await auth_service.authenticate(token=access_token)
+    lobby = await game_service.get_lobby(lobby_id=lobby_id)
+    return PreloadedSseContext(user=user, lobby=lobby, access_token=access_token)
 
 
-PreloadedLobbyDep = Annotated[LobbyResponseSchema, Depends(preload_lobby_for_sse)]
+PreloadedLobbyDep = Annotated[PreloadedSseContext, Depends(preload_lobby_for_sse)]
 
 
 @router.post(
@@ -116,31 +128,60 @@ async def get_lobby(
 @inject
 async def stream_lobby_events(
     request: Request,
-    initial_lobby: PreloadedLobbyDep,
+    sse_ctx: PreloadedLobbyDep,
     events_broker: FromDishka[LobbyEventsBroker],
+    presence_manager: FromDishka[LobbyPresenceManager],
+    auth_service: FromDishka[AuthService],
 ) -> AsyncIterable[ServerSentEvent]:
-    """Отправляет `snapshot`, а затем события `player_joined`, `player_left`, `side_changed`, `ready_changed`, `game_started`, `move`, `resigned`."""
-    async with events_broker.subscribe(initial_lobby.id) as queue:
-        yield ServerSentEvent(
-            data={"lobby": initial_lobby.model_dump(mode="json")},
-            event=ELobbyEventType.SNAPSHOT.value,
-            retry=SSE_RETRY_MS,
-        )
+    """Отправляет `snapshot` и события лобби, отслеживая присутствие и 20с таймер возврата."""
+    initial_lobby = sse_ctx.lobby
+    user = sse_ctx.user
+    conn_id, disconnect_timers = await presence_manager.register_connection(
+        lobby_id=initial_lobby.id,
+        user=user,
+    )
 
-        while True:
-            try:
-                event = await asyncio.wait_for(queue.get(), timeout=SSE_KEEPALIVE_SECONDS)
-            except TimeoutError:
-                if await request.is_disconnected():
-                    break
-                yield ServerSentEvent(comment="keepalive")
-                continue
-
+    try:
+        async with events_broker.subscribe(initial_lobby.id) as queue:
             yield ServerSentEvent(
-                data=event.data,
-                event=event.event.value,
-                id=event.id,
+                data={
+                    "lobby": initial_lobby.model_dump(mode="json"),
+                    "disconnect_timers": disconnect_timers,
+                },
+                event=ELobbyEventType.SNAPSHOT.value,
+                retry=SSE_RETRY_MS,
             )
+
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=SSE_KEEPALIVE_SECONDS)
+                except TimeoutError:
+                    if await request.is_disconnected():
+                        break
+                    await presence_manager.touch_connection(
+                        lobby_id=initial_lobby.id,
+                        user_id=user.id,
+                        conn_id=conn_id,
+                    )
+                    if not await auth_service.touch_session(token=sse_ctx.access_token):
+                        break
+                    yield ServerSentEvent(comment="keepalive")
+                    continue
+
+                yield ServerSentEvent(
+                    data=event.data,
+                    event=event.event.value,
+                    id=event.id,
+                )
+
+                if event.event is ELobbyEventType.LOBBY_CLOSED:
+                    break
+    finally:
+        presence_manager.schedule_disconnect(
+            lobby_id=initial_lobby.id,
+            user=user,
+            conn_id=conn_id,
+        )
 
 
 @router.post(
@@ -187,7 +228,7 @@ async def set_ready(
 
 @router.post(
     "/{lobby_id}/leave",
-    summary="Покинуть лобби (в статусе waiting освобождает занятую сторону)",
+    summary="Покинуть лобби (в статусе waiting освобождает занятую сторону; пустое лобби закрывается)",
 )
 @inject
 async def leave_lobby(

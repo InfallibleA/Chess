@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, RefreshCw, Users } from 'lucide-react';
+import { AlertCircle, Plus, RefreshCw, Users, X } from 'lucide-react';
 import { playTactileSound } from '../lib/sound';
 import { useGameStore } from '../store/useGameStore';
 import { useThemeStore } from '../store/useThemeStore';
@@ -8,11 +8,13 @@ export function LobbyBrowserWidget() {
   const {
     waitingLobbies,
     myLobbies,
+    lobbyNotice,
     busy,
     error,
     refreshLobbies,
     createAndOpenLobby,
     openLobby,
+    clearLobbyNotice,
   } = useGameStore();
   const { soundEnabled } = useThemeStore();
   const [joinId, setJoinId] = useState('');
@@ -85,6 +87,23 @@ export function LobbyBrowserWidget() {
             JOIN
           </button>
         </div>
+
+        {lobbyNotice && (
+          <div className="rounded-xl border border-[#D71921]/70 bg-[#D71921]/12 px-3 py-2.5 flex items-start justify-between gap-2 text-xs">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-[#D71921] shrink-0 mt-0.5" />
+              <span>{lobbyNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={clearLobbyNotice}
+              className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer shrink-0"
+              aria-label="Закрыть уведомление"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="rounded-xl border border-[#D71921] bg-[#D71921]/15 px-3 py-2 text-xs">

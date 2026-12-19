@@ -10,7 +10,7 @@ import { TopBar } from './components/TopBar';
 import { getPlayerSide } from './lib/chess-helpers';
 import { WALLPAPER_PRESETS } from './lib/wallpaper';
 import { useAuthStore } from './store/useAuthStore';
-import { useGameStore } from './store/useGameStore';
+import { getSavedActiveLobbyId, useGameStore } from './store/useGameStore';
 import { useThemeStore } from './store/useThemeStore';
 
 const STARTING_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -27,6 +27,7 @@ export function App() {
     sandboxLastMove,
     sandboxVsBot,
     sandboxBotThinking,
+    openLobby,
     submitOnlineMove,
     makeSandboxMove,
   } = useGameStore();
@@ -35,6 +36,15 @@ export function App() {
     applyToDom();
     void hydrate();
   }, [applyToDom, hydrate]);
+
+  // Auto-reconnect to active lobby after F5 reload (cancels 20s disconnect countdown)
+  useEffect(() => {
+    if (!user || mode !== 'online' || activeLobby) return;
+    const savedLobbyId = getSavedActiveLobbyId();
+    if (savedLobbyId) {
+      void openLobby(savedLobbyId, false);
+    }
+  }, [user, mode, activeLobby, openLobby]);
 
   const wallpaperStyle = useMemo(() => {
     const preset = WALLPAPER_PRESETS.find((p) => p.id === presetId) ?? WALLPAPER_PRESETS[0];

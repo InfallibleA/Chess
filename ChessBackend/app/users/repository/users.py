@@ -35,6 +35,14 @@ class UsersRepository(SoftBaseRepository):
         await self.has_one(pk, raise_error=True)
         return await self._update_one(pk, {"is_lobby_created": created}, UserResponseSchema)
 
+    async def link_google(self, *, pk: UUID, google_sub: str, email: str | None) -> UserResponseSchema:
+        """Привязывает Google-аккаунт к существующему пользователю."""
+        await self.has_one(pk, raise_error=True)
+        values: dict[str, object] = {"google_sub": google_sub}
+        if email is not None:
+            values["email"] = email
+        return await self._update_one(pk, values, UserResponseSchema)
+
     async def get_list(self, *, filters: UserFilterSchema, paginator: Paginator) -> PaginatedSchema[UserResponseSchema]:
         """Постраничный список неудалённых пользователей в порядке логина."""
         db_model = self._model_class
@@ -54,6 +62,18 @@ class UsersRepository(SoftBaseRepository):
 
     async def get_by_login(self, *, login: str) -> UserCredentialsSchema | None:
         users = await self._get_list(self._model_class.login == login, schema=UserCredentialsSchema, scalars=True)
+        return users[0] if users else None
+
+    async def get_by_google_sub(self, *, google_sub: str) -> UserCredentialsSchema | None:
+        users = await self._get_list(
+            self._model_class.google_sub == google_sub,
+            schema=UserCredentialsSchema,
+            scalars=True,
+        )
+        return users[0] if users else None
+
+    async def get_by_email(self, *, email: str) -> UserCredentialsSchema | None:
+        users = await self._get_list(self._model_class.email == email, schema=UserCredentialsSchema, scalars=True)
         return users[0] if users else None
 
     async def has_login(self, *, login: str) -> bool:

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Chess } from 'chess.js';
-import { ArrowLeft, Check, Copy, Flag, RotateCw } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Copy, Flag, RotateCw } from 'lucide-react';
 import { formatServerMove, getCapturedFromFen, getPlayerSide } from '../lib/chess-helpers';
 import { playTactileSound } from '../lib/sound';
 import { useAuthStore } from '../store/useAuthStore';
@@ -11,6 +11,7 @@ export function LobbyRoomWidgets() {
   const {
     activeLobby,
     serverMoves,
+    disconnectTimers,
     sseStatus,
     busy,
     error,
@@ -26,6 +27,16 @@ export function LobbyRoomWidgets() {
 
   const [copied, setCopied] = useState(false);
   const [confirmResign, setConfirmResign] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const activeDisconnect = disconnectTimers.find((t) => t.user_id !== user?.id) ?? disconnectTimers[0] ?? null;
+
+  useEffect(() => {
+    if (!activeDisconnect) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [activeDisconnect]);
 
   if (!activeLobby) return null;
 
@@ -47,7 +58,11 @@ export function LobbyRoomWidgets() {
           ? 'WHITE TURN'
           : 'BLACK TURN';
 
-  const statusIsDanger = isCheck || activeLobby.status === 'finished';
+  const remainingDisconnectSec = activeDisconnect
+    ? Math.max(0, Math.ceil((Date.parse(activeDisconnect.deadline_at) - nowMs) / 1000))
+    : null;
+
+  const statusIsDanger = isCheck || activeLobby.status === 'finished' || activeDisconnect !== null;
 
   const handleCopyId = async () => {
     try {
@@ -114,6 +129,23 @@ export function LobbyRoomWidgets() {
             PLY {String(serverMoves.length).padStart(3, '0')}
           </span>
         </div>
+
+        {activeDisconnect && remainingDisconnectSec !== null && activeLobby.status === 'active' && (
+          <div className="rounded-xl border border-[#D71921] bg-[#D71921]/15 px-3 py-2.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs font-mono-tabular">
+              <span className="inline-flex items-center gap-1.5 text-[#D71921] uppercase font-semibold">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                @{activeDisconnect.login} ОТКЛЮЧИЛСЯ
+              </span>
+              <span className="font-dot text-sm font-bold text-[#D71921]">
+                {String(remainingDisconnectSec).padStart(2, '0')}S
+              </span>
+            </div>
+            <div className="text-[11px] text-[var(--ink-secondary)]">
+              Если игрок не вернётся за {activeDisconnect.timeout_seconds} сек., партия завершится и лобби закроется.
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="rounded-xl border border-[#D71921] bg-[#D71921]/15 px-3 py-2 text-xs">

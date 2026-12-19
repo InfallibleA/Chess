@@ -11,7 +11,9 @@ class User(SoftDelMixin, Base):
     __tablename__ = "users"
 
     login: Mapped[str] = mapped_column(String(255), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    email: Mapped[str | None] = mapped_column(String(320), unique=True, nullable=True)
     role: Mapped[EUserRole] = mapped_column(
         SAEnum(EUserRole, name="user_role", values_callable=lambda enum: [e.value for e in enum]),
         server_default=EUserRole.CLIENT.value,

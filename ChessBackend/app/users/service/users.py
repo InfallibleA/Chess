@@ -30,6 +30,25 @@ class UsersService:
             creator_id=EUser.ROOT_USER.value,
         )
 
+    async def create_google_client(
+        self,
+        *,
+        login: str,
+        google_sub: str,
+        email: str | None,
+    ) -> UserResponseSchema:
+        """Создаёт пользователя-клиента при первом входе через Google OAuth."""
+        return await self._users_repository.create_one(
+            data=UserCreateInternalSchema(
+                login=login,
+                password_hash=None,
+                google_sub=google_sub,
+                email=email,
+                role=EUserRole.CLIENT,
+            ),
+            creator_id=EUser.ROOT_USER.value,
+        )
+
     async def get_one(self, *, pk: UUID, for_update: bool = False) -> UserResponseSchema:
         return await self._users_repository.get_one(pk=pk, for_update=for_update)
 
@@ -38,6 +57,15 @@ class UsersService:
 
     async def get_credentials(self, *, login: str) -> UserCredentialsSchema | None:
         return await self._users_repository.get_by_login(login=login)
+
+    async def get_by_google_sub(self, *, google_sub: str) -> UserCredentialsSchema | None:
+        return await self._users_repository.get_by_google_sub(google_sub=google_sub)
+
+    async def get_by_email(self, *, email: str) -> UserCredentialsSchema | None:
+        return await self._users_repository.get_by_email(email=email)
+
+    async def link_google(self, *, pk: UUID, google_sub: str, email: str | None) -> UserResponseSchema:
+        return await self._users_repository.link_google(pk=pk, google_sub=google_sub, email=email)
 
     async def block(self, *, pk: UUID) -> UserResponseSchema:
         """Блокирует пользователя: вход и все защищённые ручки становятся недоступны."""

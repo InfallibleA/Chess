@@ -34,10 +34,17 @@ class Settings(BaseSettings):
     APP_NAME: str = "Chess Backend"
     APP_VERSION: str = "0.1.0"
 
-    # JWT-авторизация
+    # JWT-авторизация и активная сессия (одно устройство одновременно)
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    SESSION_TTL_MINUTES: int = 30
+
+    # Таймаут ожидания переподключения игрока в лобби (в секундах)
+    LOBBY_DISCONNECT_TIMEOUT_SECONDS: int = 20
+
+    # Google OAuth (Google Identity Services — ID Token)
+    GOOGLE_CLIENT_ID: str | None = None
 
     # CORS: списки в env пишутся через запятую.
     # `*` разрешает любой домен, но несовместим с CORS_ALLOW_CREDENTIALS=true.
@@ -54,10 +61,10 @@ class Settings(BaseSettings):
             return [item.strip() for item in v.split(",") if item.strip()]
         return v
 
-    @field_validator("REDIS_PASSWORD", mode="before")
+    @field_validator("REDIS_PASSWORD", "GOOGLE_CLIENT_ID", mode="before")
     @classmethod
-    def empty_password_to_none(cls, v: str | None) -> str | None:
-        """Пустая строка в env трактуется как отсутствие пароля Redis."""
+    def empty_str_to_none(cls, v: str | None) -> str | None:
+        """Пустая строка в env трактуется как отсутствие значения."""
         if isinstance(v, str) and not v.strip():
             return None
         return v

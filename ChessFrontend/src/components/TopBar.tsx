@@ -18,7 +18,7 @@ export function TopBar() {
   } = useThemeStore();
 
   const { user, logout } = useAuthStore();
-  const { mode, setMode, closeActiveLobby } = useGameStore();
+  const { mode, setMode, prepareForLogout } = useGameStore();
 
   return (
     <header className="lucent-widget px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -153,8 +153,7 @@ export function TopBar() {
               type="button"
               onClick={() => {
                 playTactileSound('click', soundEnabled);
-                closeActiveLobby();
-                logout();
+                void prepareForLogout().finally(() => logout());
               }}
               className="ui-pill px-2.5 py-1.5 text-xs font-mono-tabular"
               title="Выйти из аккаунта"

@@ -27,6 +27,11 @@ export interface RegisterPayload {
   password: string;
 }
 
+export interface AuthProvidersResponse {
+  google_enabled: boolean;
+  google_client_id: string | null;
+}
+
 export interface TokenResponse {
   access_token: string;
   token_type: string;
@@ -36,6 +41,7 @@ export interface TokenResponse {
 export interface UserResponse {
   id: string;
   login: string;
+  email: string | null;
   role: UserRole;
   is_blocked: boolean;
   is_lobby_created: boolean;
@@ -110,9 +116,23 @@ export type LobbyEventType =
   | 'ready_changed'
   | 'game_started'
   | 'move'
-  | 'resigned';
+  | 'resigned'
+  | 'player_disconnected'
+  | 'player_reconnected'
+  | 'lobby_closed';
+
+export interface DisconnectTimer {
+  user_id: string;
+  login: string;
+  side: ChessColor | null;
+  deadline_at: string;
+  timeout_seconds: number;
+}
 
 export interface LobbySsePayload {
   lobby: LobbyResponse;
   move?: MoveResponse;
+  disconnect_timers?: DisconnectTimer[];
+  reason?: string;
+  message?: string;
 }
